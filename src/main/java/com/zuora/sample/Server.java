@@ -35,28 +35,30 @@ import spark.utils.StringUtils;
 
 import java.math.BigDecimal;
 import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.Map;
 
 
 public class Server {
 
     private static Gson gson = new Gson();
-    /**
-     * Please configure your OAuth client id here.
-     */
-    private static final String CLIENT_ID = "a113*****************************6e5e";
-    /**
-     * Please configure your OAuth client secret here.
-     */
-    private static final String CLIENT_SECRET = "=kSm9jIc****************************wvwJ";
-    private final static ZuoraClient zuoraClient = new ZuoraClient(CLIENT_ID, CLIENT_SECRET, ZuoraClient.ZuoraEnv.SBX);
 
 
     public static void main(String[] args) {
+        /*
+         * OAuth client credentials are read from environment variables. Never hardcode them in this file.
+         * ZUORA_ENV is optional and defaults to SBX.
+         */
+        final String clientId = requireEnv("ZUORA_CLIENT_ID");
+        final String clientSecret = requireEnv("ZUORA_CLIENT_SECRET");
+        final ZuoraClient.ZuoraEnv zuoraEnv = resolveZuoraEnv(System.getenv("ZUORA_ENV"));
+        final ZuoraClient zuoraClient = new ZuoraClient(clientId, clientSecret, zuoraEnv);
+
         port(8888);
         staticFiles.externalLocation(Paths.get("public").toAbsolutePath().toString());
         zuoraClient.initialize();
-        zuoraClient.setDebugging(true);
+        // SDK debug logging prints request bodies, including the OAuth client secret. Keep it off unless troubleshooting.
+        zuoraClient.setDebugging("true".equalsIgnoreCase(System.getenv("ZUORA_DEBUG")));
 
         post("create-payment-session", (request, response) -> {
             response.type("application/json");
@@ -100,5 +102,28 @@ public class Server {
 
             return gson.toJson(createPaymentSessionResponse.getToken());
         });
+    }
+
+    private static String requireEnv(String name) {
+        String value = System.getenv(name);
+        if (StringUtils.isBlank(value)) {
+            System.err.println("Missing required environment variable " + name + ". See README.md for setup.");
+            System.exit(1);
+        }
+        return value;
+    }
+
+    private static ZuoraClient.ZuoraEnv resolveZuoraEnv(String value) {
+        if (StringUtils.isBlank(value)) {
+            return ZuoraClient.ZuoraEnv.SBX;
+        }
+        try {
+            return ZuoraClient.ZuoraEnv.valueOf(value.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            System.err.println("Invalid ZUORA_ENV '" + value + "'. Allowed values: "
+                    + Arrays.toString(ZuoraClient.ZuoraEnv.values()));
+            System.exit(1);
+            return null;
+        }
     }
 }
